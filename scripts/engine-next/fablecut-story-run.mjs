@@ -8,7 +8,7 @@ import {prepareStoryBatch,applyCommandBatch,projectFingerprint} from '../../src/
 import {assertRenderCopyParity} from '../../src/engine-next/fablecut-render-parity.js';
 import {assertStoryOperationCoverage,buildNativeSupervisorGraph,partitionNativeSupervisorGraph,buildNativeSupervisorIndex,validateNativeSupervisorReview} from '../../src/engine-next/fablecut-native-supervisor.js';
 import {prepareMasterSupervisorEvidence,openMasterSupervisorEvidence} from '../../src/master-director-supervisor-evidence.js';
-import {prepareFullFrameEvidence,verifyFullFrameEvidence,validateAllFrameReview,verifyMobilePreview} from '../../src/engine-next/sues-delivery-gate.js';
+import {prepareFullFrameEvidence,verifyFullFrameEvidence,validateAllFrameReview,verifyMobilePreview,deliveryDecision} from '../../src/engine-next/sues-delivery-gate.js';
 const [mode,dir,storyFile,confirmation]=process.argv.slice(2);
 const root=fs.realpathSync('/srv/sues-fablecut-next/data/automation-v1'),out=fs.realpathSync(dir);
 if(path.dirname(out)!==root||!/^test-project-[a-zA-Z0-9_-]+$/.test(path.basename(out)))throw Error('PRIVATE_CLONE_REQUIRED');
@@ -115,7 +115,7 @@ if(mode==='run'){
   write(out+'/render-proof.json',{schema:'sues-private-story-render/v1',status:'TECHNICAL_QA_PASS_NOT_ARTISTIC_APPROVAL',scope:h.scope,storyRevision:receipt.storyRevision,decisionId:receipt.decisionId,planFingerprint:receipt.planFingerprint,projectFingerprint:receipt.projectFingerprint,sourceSha256:receipt.sourceSha256,timelineFingerprint:receipt.timelineFingerprint,job:ticket.id,file:delivered,sha256:hash(file),probe,audioStats,operationAudit,renderCopyRevision:renderCopy.revision,renderCopyParity:true,operationCount:receipt.result.receipts.length});
   console.log(JSON.stringify({status:'TECHNICAL_QA_PASS_NOT_ARTISTIC_APPROVAL',file:delivered,frames:v.nb_read_frames,duration:v.duration,scope:h.scope}));
  }finally{await browser?.close();server.kill('SIGTERM')}
-}else if(mode==='qa-prepare'||mode==='qa-verify'){
+}else if(mode==='qa-prepare'||mode==='qa-verify'||mode==='qa-deliver'){
  // The same approved story and native project; no second editor or rewrite.
  const readPrivate=f=>{const st=fs.lstatSync(f);if(!st.isFile()||st.isSymbolicLink()||(st.mode&0o077)!==0||st.size>4*1024*1024)throw Error('PRIVATE_QA_FILE_REQUIRED');return read(f)};
  const receipt=readPrivate(out+'/execution.json'),proof=readPrivate(out+'/render-proof.json'),story=store.readDraft(receipt.storyRevision);
@@ -143,7 +143,8 @@ if(mode==='run'){
   write(indexFile,index);
   console.log(JSON.stringify({status:index.status,indexFile,operations:index.operations.length,inspections:inspections.length,outputSha256:index.outputSha256}));
  }else{
-  if(fs.existsSync(out+'/qa-result.json'))throw Error('SUPERVISOR_REVIEW_ALREADY_RECORDED');
+  if(mode==='qa-verify'&&fs.existsSync(out+'/qa-result.json'))throw Error('SUPERVISOR_REVIEW_ALREADY_RECORDED');
+  if(mode==='qa-deliver'&&(!fs.existsSync(out+'/qa-result.json')||graph.scope!=='private-reviewed'||fs.existsSync(out+'/delivery-proof.json')))throw Error('DELIVERY_PREREQUISITES_REQUIRED');
   const stored=readPrivate(indexFile);
   if(!Array.isArray(stored.inspections))throw Error('SUPERVISOR_INDEX_INVALID');
   const inspections=stored.inspections.map(item=>{
@@ -172,8 +173,21 @@ if(mode==='run'){
    result.deliveryReady=false;
   }
   if(!await unchanged())throw Error('SUPERVISOR_SOURCE_CHANGED');
-  write(out+'/qa-result.json',result);
-  console.log(JSON.stringify(result));
-  if(result.issues.length)process.exitCode=2;
+  if(mode==='qa-deliver'){
+   if(result.issues.length||!all)throw Error('QA_ALL_CORRECTION_REQUIRED');
+   const previous=readPrivate(out+'/qa-result.json');
+   if(JSON.stringify(previous)!==JSON.stringify(result))throw Error('QA_ALL_PRIOR_RESULT_CHANGED');
+   const m=readPrivate(out+'/mobile-preview.json'),file=safeFile(m.file);
+   if(path.dirname(file)!==exportsRoot||fs.lstatSync(m.file).isSymbolicLink())throw Error('PRIVATE_PREVIEW_BINDING_REQUIRED');
+   const preview=await verifyMobilePreview({file,index,renderFile,privateRangeUrl:m.privateRangeUrl});
+   const decision=deliveryDecision({index,qa:result.allFrameGate,preview,mobileReview:readPrivate(out+'/mobile-review.json')});
+   if(!await unchanged())throw Error('SUPERVISOR_SOURCE_CHANGED');
+   write(out+'/delivery-proof.json',{...decision,preview,allFrameGate:result.allFrameGate});
+   console.log(JSON.stringify(decision));
+  }else{
+   write(out+'/qa-result.json',result);
+   console.log(JSON.stringify(result));
+   if(result.issues.length)process.exitCode=2;
+  }
  }
-}else throw Error('Use prepare | run | execute | render | qa-prepare | qa-verify');
+}else throw Error('Use prepare | run | execute | render | qa-prepare | qa-verify | qa-deliver');
