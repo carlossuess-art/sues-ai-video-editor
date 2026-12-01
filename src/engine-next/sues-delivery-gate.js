@@ -11,10 +11,14 @@ const note=x=>typeof x==='string'&&x.trim().length>=12&&x.length<=4000;
 const fileName=i=>'frame-'+String(i).padStart(6,'0')+'.jpg';
 const maxFrames=3600;
 const safeFile=file=>{const s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink())fail('QA_ALL_REGULAR_FILE_REQUIRED');return s};
-const bindingKeys=['sourceSha256','timelineFingerprint','storyRevision','decisionId','planFingerprint','projectFingerprint','outputSha256','fps','durationFrames'];
+const bindingKeys=['sourceSha256','timelineFingerprint','planFingerprint','projectFingerprint','outputSha256','fps','durationFrames'];
 function bindingOf(index){
- const b=Object.fromEntries(bindingKeys.map(k=>[k,index?.[k]]));
- if(!HASH.test(b.outputSha256??'')||!HASH.test(b.sourceSha256??'')||!HASH.test(b.projectFingerprint??'')||!HASH.test(b.planFingerprint??'')||!HASH.test(b.storyRevision??'')||!HASH.test(b.decisionId??'')||typeof b.timelineFingerprint!=='string'||!b.timelineFingerprint||b.fps!==30||!Number.isInteger(b.durationFrames)||b.durationFrames<1||b.durationFrames>maxFrames)fail('QA_ALL_BINDING_INVALID');
+ const native=index?.scope==='native-reel';
+ const keys=[...bindingKeys,...(native?['scope','projectId','projectRevision','authorizationRef']:['storyRevision','decisionId'])];
+ const b=Object.fromEntries(keys.map(k=>[k,index?.[k]]));
+ if(!HASH.test(b.outputSha256??'')||!HASH.test(b.sourceSha256??'')||!HASH.test(b.projectFingerprint??'')||!HASH.test(b.planFingerprint??'')||typeof b.timelineFingerprint!=='string'||!b.timelineFingerprint||b.fps!==30||!Number.isInteger(b.durationFrames)||b.durationFrames<1||b.durationFrames>maxFrames)fail('QA_ALL_BINDING_INVALID');
+ if(native){if(!/^p_[a-zA-Z0-9_-]+$/.test(b.projectId??'')||!Number.isInteger(b.projectRevision)||b.projectRevision<0||!note(b.authorizationRef))fail('QA_ALL_NATIVE_BINDING_INVALID')}
+ else if(!HASH.test(b.storyRevision??'')||!HASH.test(b.decisionId??''))fail('QA_ALL_STORY_BINDING_INVALID');
  return b;
 }
 export const MANDATORY_CHECKS=Object.freeze([
@@ -61,7 +65,7 @@ export function verifyFullFrameEvidence({renderFile,dir,index}){
 function rangesValid(r,n){return Number.isInteger(r?.startFrame)&&Number.isInteger(r?.endFrame)&&r.startFrame>=0&&r.endFrame>r.startFrame&&r.endFrame<=n}
 export function validateAllFrameReview(index,manifest,review){
  const b=bindingOf(index);manifestShape(manifest,b);const n=b.durationFrames;
- if(!review||bindingKeys.some(k=>k!=='fps'&&k!=='durationFrames'&&review[k]!==b[k])||review.passes?.length!==2)fail('QA_ALL_REVIEW_BINDING');
+ if(!review||Object.keys(b).some(k=>k!=='fps'&&k!=='durationFrames'&&review[k]!==b[k])||review.passes?.length!==2)fail('QA_ALL_REVIEW_BINDING');
  const issues=[],ids=new Set();
  const bad=(passId,rule,r)=>issues.push({passId,rule,startFrame:r?.startFrame??0,endFrame:r?.endFrame??n,operationId:r?.operationId??null,observation:r?.observation??'Evidence missing',correction:r?.correction??'Complete the missing evidence and repeat QA'});
  for(const pass of review.passes){
@@ -83,7 +87,7 @@ export function validateAllFrameReview(index,manifest,review){
  }
  return{schema:'sues-all-frame-review-result/v1',status:issues.length?'QA_RECHAZADO_CORREGIR':'TWO_ALL_FRAME_REVIEWS_RECORDED_NOT_CREATIVE_APPROVAL',outputSha256:b.outputSha256,manifestSha256:manifest.manifestSha256,framesPerPass:n,passIds:[...ids],issues,final:false,creativeApproval:false,publicationAuthorized:false,limitations:['trusted-reviewer-observations-required','frame-decode-and-review-coverage-not-machine-semantic-proof']};
 }
-export function verifyMobilePreview({file,index}){
+export async function verifyMobilePreview({file,index,renderFile,privateRangeUrl}){
  const b=bindingOf(index),s=safeFile(file);if(s.size>10000000||s.size<1)fail('DEL_540_SIZE');
  const raw=execFileSync('ffprobe',['-v','error','-show_streams','-of','json',file],{encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
  const streams=JSON.parse(raw).streams??[],v=streams.filter(x=>x.codec_type==='video'),a=streams.filter(x=>x.codec_type==='audio');
@@ -94,5 +98,21 @@ export function verifyMobilePreview({file,index}){
  const t0=Number(q[0].best_effort_timestamp_time);
  for(let i=0;i<q.length;i++)if(!Number.isFinite(t0)||Math.abs(Number(q[i].best_effort_timestamp_time)-t0-i/b.fps)>0.0001)fail('DEL_540_TIMING');
  execFileSync('ffmpeg',['-v','error','-xerror','-threads','2','-i',file,'-f','null','-'],{timeout:120000,maxBuffer:1024*1024});
- return{schema:'sues-mobile-preview-proof/v1',status:'DECODED_PREVIEW_NEEDS_CONTENT_AND_PRIVATE_RANGE_CHECK',outputSha256:b.outputSha256,previewSha256:hashFile(file),bytes:s.size,width:540,height:960,frames:q.length,final:false};
+ if(!renderFile||hashFile(renderFile)!==b.outputSha256)fail('DEL_540_MASTER_BINDING');
+ const scores=execFileSync('ffmpeg',['-v','error','-xerror','-threads','2','-i',renderFile,'-threads','2','-i',file,'-filter_complex_threads','1','-filter_complex','[0:v]scale=540:960:flags=lanczos,setpts=PTS-STARTPTS[ref];[1:v]setpts=PTS-STARTPTS[preview];[ref][preview]ssim=stats_file=-:shortest=1:repeatlast=0[out]','-map','[out]','-an','-f','null','-'],{encoding:'utf8',timeout:180000,maxBuffer:4*1024*1024}).trim().split('\n').map(line=>{const m=line.match(/n:(\d+).* All:([0-9.]+)/);return m?{frame:Number(m[1]),ssim:Number(m[2])}:null});
+ if(scores.length!==b.durationFrames||scores.some((x,i)=>!x||x.frame!==i+1||!Number.isFinite(x.ssim)))fail('DEL_540_PARITY_COVERAGE');
+ const minSSIM=Math.min(...scores.map(x=>x.ssim)),meanSSIM=scores.reduce((a,x)=>a+x.ssim,0)/scores.length;
+ if(minSSIM<.80||meanSSIM<.93)fail('DEL_540_VISUAL_PARITY');
+ const url=new URL(privateRangeUrl);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!['17898','7797'].includes(url.port)||!/^\/(media|exports)\//.test(url.pathname)||url.username||url.password||url.search||url.hash)fail('DEL_540_PRIVATE_RANGE_URL');
+ const response=await fetch(url,{headers:{Range:'bytes=0-1023'},redirect:'error',signal:AbortSignal.timeout(10000)});
+ const body=Buffer.from(await response.arrayBuffer()),prefix=Buffer.alloc(1024),fd=fs.openSync(file,'r');try{fs.readSync(fd,prefix,0,1024,0)}finally{fs.closeSync(fd)}
+ if(response.status!==206||response.headers.get('content-range')!=='bytes 0-1023/'+s.size||body.length!==1024||!body.equals(prefix))fail('DEL_540_RANGE_PROOF');
+ return{schema:'sues-mobile-preview-proof/v1',status:'PREVIEW_540_VERIFIED',outputSha256:b.outputSha256,previewSha256:hashFile(file),bytes:s.size,width:540,height:960,frames:q.length,minSSIM,meanSSIM,range206:true,final:false};
+}
+
+// Ready for Carlos to REVIEW is separate from creative approval and publication.
+export function deliveryDecision({index,qa,preview,mobileReview}){
+ const b=bindingOf(index);
+ if(qa?.status!=='TWO_ALL_FRAME_REVIEWS_RECORDED_NOT_CREATIVE_APPROVAL'||qa.outputSha256!==b.outputSha256||qa.framesPerPass!==b.durationFrames||qa.passIds?.length!==2||qa.issues?.length!==0||preview?.status!=='PREVIEW_540_VERIFIED'||preview.outputSha256!==b.outputSha256||preview.frames!==b.durationFrames||preview.width!==540||preview.height!==960||preview.bytes>10000000||preview.range206!==true||!HASH.test(preview.previewSha256??'')||mobileReview?.previewSha256!==preview.previewSha256||mobileReview.fullPlaybackReviewed!==true||mobileReview.fullAudioReviewed!==true||mobileReview.legible!==true||!note(mobileReview.reviewer)||!note(mobileReview.observation))fail('DELIVERY_GATE_NOT_READY');
+ return {status:'LISTO_PARA_REVISION_CARLOS',deliveryReady:true,primary:'540x960',outputSha256:b.outputSha256,previewSha256:preview.previewSha256,creativeApproval:false,publicationAuthorized:false,final:false};
 }
