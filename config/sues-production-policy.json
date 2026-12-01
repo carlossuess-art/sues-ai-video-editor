@@ -1,6 +1,6 @@
 {
   "schema": "sues-production-policy/v2",
-  "version": "2026.12.01.1",
+  "version": "2026.12.01.2",
   "canvas": {
     "width": 1080,
     "height": 1920,
@@ -32,7 +32,7 @@
     "maxLines": 2,
     "maxLinesException": 3,
     "progressive": "word-by-word",
-    "position": "below-chin-adaptive",
+    "position": "above-head-if-free-otherwise-below-chin-or-side-adaptive",
     "keyword": {
       "font": "Montserrat",
       "weight": 900,
@@ -44,7 +44,17 @@
     "shadowRequired": true,
     "shadowBehindGlyphs": true,
     "backgroundBoxForbidden": true,
-    "bgOpacity": 0
+    "bgOpacity": 0,
+    "grouping": "compact-progressive-phrase-no-scattered-words",
+    "preserveGlyphProportions": true,
+    "shadowColor": "#000000",
+    "nativeReference": {
+      "textShadow": 40,
+      "glow": 22,
+      "glowColor": "#000000",
+      "bgOpacity": 0,
+      "scope": "Presencia verified reference; inspect rendered contrast, not universal preset"
+    }
   },
   "palette": {
     "white": "#FFFFFF",
@@ -82,7 +92,9 @@
     "recordUse": true,
     "autoFavoriteApprovedUse": true,
     "manualUnfavoriteWins": true,
-    "rightsAndCompatibilityRequired": true
+    "rightsAndCompatibilityRequired": true,
+    "requireRegisteredBeforeMount": true,
+    "createSuitableIfNoVerifiedMatch": true
   },
   "presets": [
     "SUES_REEL_MASTER",
@@ -102,6 +114,7 @@
     "av-plan",
     "new-composition-preview",
     "approved-revision",
+    "first-pass-assets-and-composition-preflight",
     "native-execution",
     "candidate-render",
     "all-frame-evidence",
@@ -145,9 +158,48 @@
       "primaryDelivery": true,
       "requireExactFrameCount": true,
       "requireDecoding": true,
-      "requireByteRange": true
+      "requireByteRange": true,
+      "faststart": true
     },
     "technicalExportNotDelivery": true,
-    "publicationSeparate": true
+    "publicationSeparate": true,
+    "firstPassProtocol": "FIRST-PASS-01",
+    "requiredAdditionalChecks": [
+      "PREPROD-ASSETS-01",
+      "CAP-GROUP-01",
+      "TYPO-GEOMETRY-01",
+      "CAM-CAP-02",
+      "MATTE-SYNC-01",
+      "MG-HIERARCHY-01",
+      "MG-SYNTHESIS-01",
+      "AUDIO-MIX-01",
+      "AUDIO-ENCODE-01",
+      "CTA-NARRATIVE-01"
+    ],
+    "requireTechnicalPreflight": true
+  },
+  "camera": {
+    "visiblePresenter": "slow-eye-anchored-push-in",
+    "evidence": "measured-source-eye-anchor",
+    "preserveFacialFeatures": true,
+    "matchSubjectMatteTransform": true
+  },
+  "motion": {
+    "recipe": "MG-27",
+    "semanticPurposeRequired": true,
+    "actualFontMetrics": true,
+    "heroContrast": true,
+    "compactMeaningPreservingText": true,
+    "centralVolumetricObjectWhenRecipeRequires": true,
+    "entryAndExitAV": true
+  },
+  "audio": {
+    "voicePriority": true,
+    "chooseByNarrative": true,
+    "measureEncodedTruePeak": true,
+    "maxTruePeakDbTP": -1,
+    "integratedLoudnessTarget": "approximately -14 to -17 LUFS, context-dependent",
+    "audioOnlyRemuxWhenVisualUnchanged": true,
+    "verifyVideoBitstreamHash": true
   }
 }
