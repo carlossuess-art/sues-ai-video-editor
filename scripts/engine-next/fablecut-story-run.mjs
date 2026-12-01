@@ -8,6 +8,7 @@ import {prepareStoryBatch,applyCommandBatch,projectFingerprint} from '../../src/
 import {assertRenderCopyParity} from '../../src/engine-next/fablecut-render-parity.js';
 import {assertStoryOperationCoverage,buildNativeSupervisorGraph,partitionNativeSupervisorGraph,buildNativeSupervisorIndex,validateNativeSupervisorReview} from '../../src/engine-next/fablecut-native-supervisor.js';
 import {prepareMasterSupervisorEvidence,openMasterSupervisorEvidence} from '../../src/master-director-supervisor-evidence.js';
+import {prepareFullFrameEvidence,verifyFullFrameEvidence,validateAllFrameReview,verifyMobilePreview} from '../../src/engine-next/sues-delivery-gate.js';
 const [mode,dir,storyFile,confirmation]=process.argv.slice(2);
 const root=fs.realpathSync('/srv/sues-fablecut-next/data/automation-v1'),out=fs.realpathSync(dir);
 if(path.dirname(out)!==root||!/^test-project-[a-zA-Z0-9_-]+$/.test(path.basename(out)))throw Error('PRIVATE_CLONE_REQUIRED');
@@ -134,6 +135,10 @@ if(mode==='run'){
    inspections.push({inspectionId:evidence.inspectionId,report:evidence.report});
   }
   const index=buildNativeSupervisorIndex(graph,inspections);
+  if(graph.scope==='private-reviewed'){
+   const all=prepareFullFrameEvidence({renderFile,dir:path.join(rootEvidence,'all-frames'),index});
+   index.allFrameEvidence={manifestSha256:all.manifestSha256,frames:all.frames.length,status:all.status};
+  }
   if(!await unchanged())throw Error('SUPERVISOR_SOURCE_CHANGED');
   write(indexFile,index);
   console.log(JSON.stringify({status:index.status,indexFile,operations:index.operations.length,inspections:inspections.length,outputSha256:index.outputSha256}));
@@ -149,8 +154,23 @@ if(mode==='run'){
    return {inspectionId:item.inspectionId,report};
   });
   const index=buildNativeSupervisorIndex(graph,inspections);
+  let all=null;
+  if(graph.scope==='private-reviewed'){
+   all=verifyFullFrameEvidence({renderFile,dir:path.join(rootEvidence,'all-frames'),index});
+   index.allFrameEvidence={manifestSha256:all.manifestSha256,frames:all.frames.length,status:all.status};
+  }
   if(JSON.stringify(index)!==JSON.stringify(stored))throw Error('SUPERVISOR_INDEX_CHANGED');
-  const result=validateNativeSupervisorReview(index,readPrivate(out+'/qa-review.json'));
+  const review=readPrivate(out+'/qa-review.json');
+  const result=validateNativeSupervisorReview(index,review);
+  if(all){
+   const gate=validateAllFrameReview(index,all,review);
+   result.allFrameGate=gate;
+   result.issues.push(...gate.issues);
+   if(result.issues.length)result.status='QA_BLOCKED_CORRECTION_REQUIRED';
+   else result.status='TWO_ALL_FRAME_REVIEWS_RECORDED_PREVIEW_REQUIRED';
+   // Rendering is permitted for internal inspection. Delivery never follows from technical export alone.
+   result.deliveryReady=false;
+  }
   if(!await unchanged())throw Error('SUPERVISOR_SOURCE_CHANGED');
   write(out+'/qa-result.json',result);
   console.log(JSON.stringify(result));
