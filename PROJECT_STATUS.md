@@ -1,3 +1,7 @@
+## 01/12/2026 · Reel Presencia en la naturaleza · edición nativa rev889
+
+Proyecto `p_0703bac1e5`, 191 clips, 14 medios, 63.066667 s, revisión 889/v16; export corregido `x_3948st7p` iniciado. Corrección QA de 150 captions y mezcla nativa -13.7 LUFS/-1.4 dBTP. Original y proyectos anteriores preservados. [Checkpoint y evidencias](docs/SUES_PRESENCIA_NATURALEZA_20261201.md). No afirmar MP4 completo ni aprobación artística sin lectura del estado del job y auditoría.
+
 ## 27/11/2026 · MG-27 · Consolidación de entrenamiento narrativo y reutilización
 
 Film Director privado 1.8.0 publicado y leído de vuelta: 22 archivos, ambos SKILL.md anteriores conservados, CVI-01 enlaza obligatoriamente MOTION_GRAPHICS_NARRATIVOS_20261127.md. Nuevas decisiones: tres vías de visualización directa, movimiento semántico y recorrido libre, transiciones AV entrada/salida, doble tapiz oscuro/claro (Impacto/Caligrafía, elección por vídeo si no delegada), óvalo narrativo luminoso con objeto que viaja a lista. La aprobación estética ya dada no se vuelve a solicitar. [Continuidad y reglas](https://docs.google.com/document/d/1Aq4tbP2aw0-O1nxE8PeZXRl41XeSTU-s6nPqhns87xI/edit).
