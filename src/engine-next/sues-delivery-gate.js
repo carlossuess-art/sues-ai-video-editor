@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 const HASH=/^[a-f0-9]{64}$/;
 const fail=code=>{throw new Error(code)};
 const hashFile=file=>execFileSync('sha256sum',[file],{encoding:'utf8',timeout:60000}).split(' ')[0];
@@ -25,7 +25,8 @@ export const MANDATORY_CHECKS=Object.freeze([
  'COVER-F0','HOOK-DROP','SUB-SHADOW-01','LUZ-01','MG-01','TAV-01',
  'NARRATIVE-SEMANTIC','CAPTIONS-EXACT','FACE-SAFE','COMPOSITION-MASKS','BROLL-CONTINUITY',
  'MOTION-LEGIBILITY','MUSIC-SFX-AUDIBLE','AUDIO-DNA','SOURCE-CONTINUITY',
- 'COLOR-BRAND','ASSETS-RIGHTS','EDITABLE-ROLLBACK','PLAN-OPERATION-PARITY'
+ 'COLOR-BRAND','ASSETS-RIGHTS','EDITABLE-ROLLBACK','PLAN-OPERATION-PARITY',
+ 'PREPROD-ASSETS-01','CAP-GROUP-01','TYPO-GEOMETRY-01','CAM-CAP-02','MATTE-SYNC-01','MG-HIERARCHY-01','MG-SYNTHESIS-01','AUDIO-MIX-01','AUDIO-ENCODE-01','CTA-NARRATIVE-01'
 ]);
 export const RULE_CHECKS=Object.freeze([...Array.from({length:20},(_,i)=>'R'+String(i+1).padStart(2,'0')),...Array.from({length:77},(_,i)=>'D'+String(i+1).padStart(2,'0')),...MANDATORY_CHECKS]);
 function probeFrames(file,n,fps){
@@ -103,16 +104,72 @@ export async function verifyMobilePreview({file,index,renderFile,privateRangeUrl
  if(scores.length!==b.durationFrames||scores.some((x,i)=>!x||x.frame!==i+1||!Number.isFinite(x.ssim)))fail('DEL_540_PARITY_COVERAGE');
  const minSSIM=Math.min(...scores.map(x=>x.ssim)),meanSSIM=scores.reduce((a,x)=>a+x.ssim,0)/scores.length;
  if(minSSIM<.80||meanSSIM<.93)fail('DEL_540_VISUAL_PARITY');
+ const audioReport=spawnSync('ffmpeg',['-hide_banner','-nostats','-xerror','-i',file,'-vn','-af','ebur128=peak=true','-f','null','-'],{encoding:'utf8',timeout:120000,maxBuffer:4*1024*1024});if(audioReport.status!==0)fail('DEL_540_AUDIO_MEASURE');const summary=(audioReport.stderr??'').split('Summary:').at(-1);const peak=Number(summary.match(/Peak:\s+(-?[\d.]+)\s+dBFS/)?.[1]),lufs=Number(summary.match(/I:\s+(-?[\d.]+)\s+LUFS/)?.[1]);if(!Number.isFinite(peak)||peak>-1||!Number.isFinite(lufs))fail('DEL_540_ENCODED_AUDIO_PEAK');
  const url=new URL(privateRangeUrl);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!['17898','7797'].includes(url.port)||!/^\/(media|exports)\//.test(url.pathname)||url.username||url.password||url.search||url.hash)fail('DEL_540_PRIVATE_RANGE_URL');
  const response=await fetch(url,{headers:{Range:'bytes=0-1023'},redirect:'error',signal:AbortSignal.timeout(10000)});
  const body=Buffer.from(await response.arrayBuffer()),prefix=Buffer.alloc(1024),fd=fs.openSync(file,'r');try{fs.readSync(fd,prefix,0,1024,0)}finally{fs.closeSync(fd)}
  if(response.status!==206||response.headers.get('content-range')!=='bytes 0-1023/'+s.size||body.length!==1024||!body.equals(prefix))fail('DEL_540_RANGE_PROOF');
- return{schema:'sues-mobile-preview-proof/v1',status:'PREVIEW_540_VERIFIED',outputSha256:b.outputSha256,previewSha256:hashFile(file),bytes:s.size,width:540,height:960,frames:q.length,minSSIM,meanSSIM,range206:true,final:false};
+ return{schema:'sues-mobile-preview-proof/v1',status:'PREVIEW_540_VERIFIED',outputSha256:b.outputSha256,previewSha256:hashFile(file),bytes:s.size,width:540,height:960,frames:q.length,minSSIM,meanSSIM,encodedTruePeakDbTP:peak,encodedLufs:lufs,range206:true,final:false};
 }
 
 // Ready for Carlos to REVIEW is separate from creative approval and publication.
 export function deliveryDecision({index,qa,preview,mobileReview}){
  const b=bindingOf(index);
- if(qa?.status!=='TWO_ALL_FRAME_REVIEWS_RECORDED_NOT_CREATIVE_APPROVAL'||qa.outputSha256!==b.outputSha256||qa.framesPerPass!==b.durationFrames||qa.passIds?.length!==2||qa.issues?.length!==0||preview?.status!=='PREVIEW_540_VERIFIED'||preview.outputSha256!==b.outputSha256||preview.frames!==b.durationFrames||preview.width!==540||preview.height!==960||preview.bytes>10000000||preview.range206!==true||!HASH.test(preview.previewSha256??'')||mobileReview?.previewSha256!==preview.previewSha256||mobileReview.fullPlaybackReviewed!==true||mobileReview.fullAudioReviewed!==true||mobileReview.legible!==true||!note(mobileReview.reviewer)||!note(mobileReview.observation))fail('DELIVERY_GATE_NOT_READY');
+ if(qa?.status!=='TWO_ALL_FRAME_REVIEWS_RECORDED_NOT_CREATIVE_APPROVAL'||qa.outputSha256!==b.outputSha256||qa.framesPerPass!==b.durationFrames||qa.passIds?.length!==2||qa.issues?.length!==0||preview?.status!=='PREVIEW_540_VERIFIED'||preview.outputSha256!==b.outputSha256||preview.frames!==b.durationFrames||preview.width!==540||preview.height!==960||preview.bytes>10000000||preview.range206!==true||!Number.isFinite(preview.encodedTruePeakDbTP)||preview.encodedTruePeakDbTP>-1||!Number.isFinite(preview.encodedLufs)||!HASH.test(preview.previewSha256??'')||mobileReview?.previewSha256!==preview.previewSha256||mobileReview.fullPlaybackReviewed!==true||mobileReview.fullAudioReviewed!==true||mobileReview.legible!==true||!note(mobileReview.reviewer)||!note(mobileReview.observation))fail('DELIVERY_GATE_NOT_READY');
  return {status:'LISTO_PARA_REVISION_CARLOS',deliveryReady:true,primary:'540x960',outputSha256:b.outputSha256,previewSha256:preview.previewSha256,creativeApproval:false,publicationAuthorized:false,final:false};
 }
+
+// FIRST-PASS-01: deterministic checks, not a perception model.
+// Explicit role map is required; names/track numbers alone do not prove a clip's purpose.
+// Review on the compiled project copy before editing and on the read-back before export.
+export function reviewNativeFirstPass(project, manifest) {
+ const issues=[],bad=(rule,operationId,observation)=>issues.push({rule,operationId,observation});
+ const result=()=>({status:issues.length?'PREPRODUCTION_BLOCKED':'TECHNICAL_PREFLIGHT_OK_NOT_PERCEPTUAL_QA',issues,perceptualApproval:false,deliveryReady:false});
+ if(!project||!Array.isArray(project.clips)||!Array.isArray(project.media)||manifest?.projectFingerprint!==digest(project)||!Array.isArray(manifest.roles)||!Array.isArray(manifest.mattePairs)){bad('FIRST-PASS-01','project','Missing or stale native snapshot/role manifest');return result()}
+ const textRoles=new Set(['caption','motion','title','cover','cta','graphic-text']),cameraRoles=new Set(['presenter','broll','motion','matte','subject','other-video']);
+ const clips=new Map(),roles=new Map(),media=new Set(project.media.map(m=>m.id));
+ // Explicit scoped IDs, including nested composition clips; no name-based assumptions.
+ const visit=(list,scope='')=>{for(const c of list??[]){const id=scope+c.id;if(clips.has(id))bad('PLAN-OPERATION-PARITY',id,'Duplicate scoped clip');clips.set(id,c);if(['video','audio','image'].includes(c.kind)&&(!c.mediaId||!media.has(c.mediaId)))bad('PREPROD-ASSETS-01',id,'Media not registered in project');if(!Number.isFinite(c.start)||!Number.isFinite(c.duration)||c.start<0||c.duration<=0)bad('PLAN-OPERATION-PARITY',id,'Invalid interval')}};
+ visit(project.clips);for(const comp of project.comps??[])visit(comp.clips,comp.id+'/');
+ for(const r of manifest.roles){if(!clips.has(r?.clipId)||roles.has(r.clipId)){bad('FIRST-PASS-01',r?.clipId??'unknown','Unknown or duplicate classified clip');continue}roles.set(r.clipId,r)}
+ for(const [id,c] of clips){
+  const r=roles.get(id),p=c.props??{};
+  if(c.kind==='text'){
+   if(!textRoles.has(r?.role)){bad('TYPO-GEOMETRY-01',id,'Text role missing');continue}
+   const x=p.textScaleX??1,y=p.textScaleY??1;
+   if(!Number.isFinite(x)||!Number.isFinite(y)||x<=0||y<=0||Math.abs(x-y)>0.001||Math.abs(x-1)>0.001||Math.abs(y-1)>0.001)bad('TYPO-GEOMETRY-01',id,'Unexpected glyph scaling; use fontSize or uniform clip scale, not textScaleX/Y');
+   for(const axis of ['textScaleX','textScaleY'])if((c.keyframes?.[axis]??[]).some(k=>!Number.isFinite(k.v)||Math.abs(k.v-1)>0.001))bad('TYPO-GEOMETRY-01',id,'Animated glyph deformation');
+   if(r.role==='caption'){
+    if(p.bgOpacity!==0)bad('SUB-SHADOW-01',id,'Caption must have no background box');
+    if(!(Number(p.textShadow)>0)||((p.glow??0)>0&&p.glowColor!=='#000000'))bad('SUB-SHADOW-01',id,'Missing native dark glyph shadow parameters');
+    if(p.font!=='Montserrat')bad('COLOR-BRAND',id,'Normal captions must use Montserrat');
+    if(typeof r.phraseId!=='string'||!r.phraseId||!['above-head','below-chin','side','full-broll-lower'].includes(r.zone))bad('CAP-GROUP-01',id,'Phrase or adaptive zone missing');
+   }
+  }else if(c.kind==='video'){
+   if(!cameraRoles.has(r?.role)){bad('CAM-CAP-02',id,'Video role missing');continue}
+   if(r.role==='presenter'){
+    const s=c.keyframes?.scale??[],a=r.eyeAnchor;
+    if(!a||!Number.isFinite(a.x)||!Number.isFinite(a.y)||a.x<0||a.x>project.width||a.y<0||a.y>project.height||!note(a.evidenceRef)||s.length<2||s.some((k,i)=>!Number.isFinite(k.t)||!Number.isFinite(k.v)||(i>0&&(k.t<=s[i-1].t||k.v<s[i-1].v)))||s.at(-1).v<=s[0].v)bad('CAM-CAP-02',id,'Missing measured eye anchor or progressive push-in');
+   }
+  }
+ }
+ const groups=new Map();
+ for(const [id,r] of roles)if(r.role==='caption'){const scope=id.includes('/')?id.slice(0,id.lastIndexOf('/')+1):'';const key=scope+r.phraseId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r)}
+ for(const [key,g] of groups)if(new Set(g.map(r=>r.zone)).size!==1)bad('CAP-GROUP-01',key,'One phrase split across unrelated screen zones');
+ const pairs=new Set();
+ const value=(c,key,t)=>{const a=c.keyframes?.[key]??[],v=c.props?.[key]??(key==='scale'?1:0);if(!a.length)return v;if(t<=a[0].t)return a[0].v;for(let i=1;i<a.length;i++)if(t<=a[i].t){let f=(t-a[i-1].t)/(a[i].t-a[i-1].t);if(a[i].ease==='ease-in-out')f=f*f*(3-2*f);else if(!['linear',undefined].includes(a[i].ease))return NaN;return a[i-1].v+(a[i].v-a[i-1].v)*f}return a.at(-1).v};
+ for(const p of manifest.mattePairs){
+  const m=clips.get(p?.matteId),s=clips.get(p?.subjectId),v=clips.get(p?.presenterId);
+  if(!m||!s||!v||roles.get(p.matteId)?.role!=='matte'||roles.get(p.subjectId)?.role!=='subject'||roles.get(p.presenterId)?.role!=='presenter'||pairs.has(p.subjectId)||!note(p.alignmentEvidenceRef)){bad('MATTE-SYNC-01',p?.subjectId??'unknown','Missing or invalid matte/presenter pairing');continue}
+  pairs.add(p.subjectId);
+  if(Math.abs(m.start-s.start)>1e-5||Math.abs(m.duration-s.duration)>1e-5||s.start<v.start-1e-5||s.start+s.duration>v.start+v.duration+1e-5||s.props?.matte!=='luma'||s.props?.matteTrack!==m.track){bad('MATTE-SYNC-01',p.subjectId,'Matte timing or layer mismatch');continue}
+  const fps=project.fps??30,frames=Math.round(s.duration*fps);
+  if(frames<1||frames>3600){bad('MATTE-SYNC-01',p.subjectId,'Unsupported interval for exact per-frame comparison');continue}
+  let mismatch=false;
+  for(let f=0;f<frames&&!mismatch;f++)for(const key of ['x','y','scale']){const t=f/fps,a=value(m,key,t),b=value(s,key,t),c=value(v,key,t+s.start-v.start);if(![a,b,c].every(Number.isFinite)||Math.abs(a-b)>0.01||Math.abs(b-c)>0.02){mismatch=true;break}}
+  if(mismatch)bad('MATTE-SYNC-01',p.subjectId,'Matte/subject/presenter transforms differ during visible interval');
+ }
+ for(const [id,r] of roles)if(r.role==='subject'&&!pairs.has(id))bad('MATTE-SYNC-01',id,'Subject missing aligned matte pair');
+ return result();
+}
+
