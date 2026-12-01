@@ -1,3 +1,7 @@
+## 01/12/2026 · Export HD completado, revisión 889
+
+Proyecto `p_0703bac1e5` activo, 191 clips, 14 medios. Job `x_3948st7p` DONE. MP4 nativo: 1080×1920, H.264/AAC, 30 fps, 1892 fotogramas, 63.066667 s, 90.930.583 bytes, SHA256 `dac2b2110d2c20783df7a5d1d8a46ba9479c7356d06ca1ec22948c2bca9543a7`. Decodificación íntegra sin errores ni intervalos negros/congelados detectados; -13.7 LUFS, -1.3 dBTP; HTTP Range 206 local y redirección HTTPS a login verificada. Dos inspecciones visuales dirigidas de muestras reales; ASR de mezcla confirma correcciones propuestas. No se certifica doble reproducción/escucha artística íntegra ni prueba física móvil. No publicado. Proyectos anteriores conservados. Evidencia: `/opt/sues-ingest-20261201-163650/render-technical-qa.json`. Entrega autenticada: https://studio.suesholistics.com:8443/exports/SUES%2020261201%20Presencia%20en%20la%20naturaleza_reel_1080x1920_1.mp4
+
 # Reel Presencia en la naturaleza — 01/12/2026
 
 - Proyecto existente único `p_0703bac1e5`; edición nativa FableCut V1.1 en VPS srv1841004. Revisión 889, versión recuperable v16. 1080×1920/30, 1892 frames, 63.066667 s, 191 clips, 14 medios, 10 pistas. No cambios de infraestructura ni publicación.
