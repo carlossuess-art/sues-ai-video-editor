@@ -11,7 +11,7 @@ const write=(name,x)=>fs.writeFileSync(path.join(dir,name),JSON.stringify(x,null
 const hash=f=>execFileSync('sha256sum',[f],{encoding:'utf8'}).split(' ')[0];
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const cfg=read(path.join(dir,'native-binding.json')),root='/var/lib/private/sues-v11-preview',base='http://127.0.0.1:17898';
-const get=async p=>{const r=await fetch(base+p,{redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('NATIVE_EDITOR_READ_FAILED');return r.json()};
+const get=async p=>{let last;for(let i=0;i<3;i++){try{const r=await fetch(base+p,{headers:{Connection:'close'},redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('NATIVE_EDITOR_READ_FAILED');return await r.json()}catch(e){last=e}}throw last};
 const within=(f,area)=>{const a=fs.realpathSync(root+'/'+area),v=fs.realpathSync(f);if(path.dirname(v)!==a||fs.lstatSync(f).isSymbolicLink()||!fs.statSync(v).isFile())throw Error('NATIVE_MEDIA_BINDING_INVALID');return v};
 if(!/^x_[a-zA-Z0-9]+$/.test(cfg.job??'')||!/^p_[a-zA-Z0-9_-]+$/.test(cfg.projectId??''))throw Error('NATIVE_JOB_BINDING_INVALID');
 const state=await get('/api/projects'),project=await get('/api/project'),job=await get('/api/export/job?id='+encodeURIComponent(cfg.job));
@@ -24,7 +24,7 @@ if(plan.projectId!==cfg.projectId||plan.durationFrames!==durationFrames||plan.fp
 const index={scope:'native-reel',projectId:cfg.projectId,projectRevision:project.revision,authorizationRef:cfg.authorizationRef,sourceSha256:cfg.sourceSha256,timelineFingerprint:digest(project.clips.map(c=>[c.id,c.track,c.start,c.in,c.duration])),planFingerprint:hash(planPath),projectFingerprint:digest(project),outputSha256:cfg.outputSha256,fps:30,durationFrames};
 const assertUnchanged=async()=>{const p=await get('/api/project'),s=await get('/api/projects');if(s.active!==cfg.projectId||digest(p)!==index.projectFingerprint||hash(render)!==index.outputSha256||hash(source)!==index.sourceSha256||hash(planPath)!==index.planFingerprint)throw Error('NATIVE_QA_BINDING_CHANGED')};
 const framesDir=path.join(dir,'all-frames');
-if(mode==='prepare'){const m=prepareFullFrameEvidence({renderFile:render,dir:framesDir,index});await assertUnchanged();write('index.json',index);console.log(JSON.stringify({status:m.status,frames:m.frames.length,manifestSha256:m.manifestSha256,deliveryReady:false}));}
+if(mode==='prepare'){if(fs.existsSync(path.join(dir,'index.json')))throw Error('NATIVE_QA_ALREADY_PREPARED');const m=fs.existsSync(path.join(framesDir,'manifest.json'))?verifyFullFrameEvidence({renderFile:render,dir:framesDir,index}):prepareFullFrameEvidence({renderFile:render,dir:framesDir,index});await assertUnchanged();write('index.json',index);console.log(JSON.stringify({status:m.status,frames:m.frames.length,manifestSha256:m.manifestSha256,deliveryReady:false}));}
 else{
  const prior=read(path.join(dir,'index.json'));if(JSON.stringify(prior)!==JSON.stringify(index))throw Error('NATIVE_QA_INDEX_CHANGED');
  const manifest=verifyFullFrameEvidence({renderFile:render,dir:framesDir,index});
