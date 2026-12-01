@@ -1,6 +1,6 @@
 {
   "schema": "sues-production-policy/v2",
-  "version": "2026.11.10.1",
+  "version": "2026.12.01.1",
   "canvas": {
     "width": 1080,
     "height": 1920,
@@ -17,7 +17,8 @@
     "textShadow": 24,
     "align": "center",
     "lineHeight": 1.04,
-    "position": "above-face-adaptive"
+    "position": "above-face-adaptive",
+    "firstHookEntry": "visible-slide-down-from-above-after-cover-frame0"
   },
   "caption": {
     "font": "Montserrat",
@@ -39,7 +40,11 @@
       "color2": "#B88C32",
       "scale": 1.6
     },
-    "deduplicate": "whole-word-overlapping-title-or-hero-motion-graphic-keep-transcript"
+    "deduplicate": "whole-word-overlapping-title-or-hero-motion-graphic-keep-transcript",
+    "shadowRequired": true,
+    "shadowBehindGlyphs": true,
+    "backgroundBoxForbidden": true,
+    "bgOpacity": 0
   },
   "palette": {
     "white": "#FFFFFF",
@@ -98,7 +103,11 @@
     "new-composition-preview",
     "approved-revision",
     "native-execution",
-    "two-pass-qa",
+    "candidate-render",
+    "all-frame-evidence",
+    "two-pass-perceptual-qa",
+    "delivery-gate",
+    "verified-540-preview",
     "creative-approval",
     "native-master-export",
     "separate-publish-approval",
@@ -115,5 +124,30 @@
     ],
     "deleteOnly": "regenerable-cache-and-explicitly-unreferenced-temporaries",
     "dryRunFirst": true
+  },
+  "deliveryGate": {
+    "id": "QA-ALL-01",
+    "required": true,
+    "allFrames": true,
+    "perceptualPasses": 2,
+    "checks": "R01-R20,D01-D77,mandatoryDeliveryChecks",
+    "blockOnMissingEvidence": true,
+    "blockOnFail": true,
+    "correction": "operation-and-frame-specific,new-revision,re-render,re-audit-both-passes",
+    "proofBoundToRenderSha256": true,
+    "preview": {
+      "id": "DEL-540-01",
+      "width": 540,
+      "height": 960,
+      "maxBytes": 10000000,
+      "videoCodec": "h264",
+      "audioCodec": "aac",
+      "primaryDelivery": true,
+      "requireExactFrameCount": true,
+      "requireDecoding": true,
+      "requireByteRange": true
+    },
+    "technicalExportNotDelivery": true,
+    "publicationSeparate": true
   }
 }
