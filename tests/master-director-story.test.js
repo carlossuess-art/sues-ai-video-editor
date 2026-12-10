@@ -34,6 +34,42 @@ const trusted=()=>({
  licensedAssets:{'chain-verified':{sha256:asset,rightsVerified:true,commercialUseAllowed:true}},
  approvedReferenceIds:['replica-158623'],wordAnchors:{'word-51':{time:52,text:'liberación'}}
 });
+const directed=()=>{
+ const story=sample();
+ story.narrative.scenes[0].direction={
+  understand:'El miedo pesa en el cuerpo',feel:'Tensión contenida',
+  why:'Mantener el rostro mientras la frase toma peso',treatment:'hold',at:10
+ };
+ story.narrative.scenes[1].direction={
+  understand:'La tensión empieza a ceder',feel:'Alivio gradual',
+  why:'El objeto cambia al nombrar la liberación',treatment:'accent',at:52,
+  wordId:'word-51',visualOperationId:'cadena-salida'
+ };
+ return story;
+};
+test('scene direction preserves an intentional hold and a speech-linked visual cue',()=>{
+ const story=directed(),registry={...trusted(),requireSceneDirection:true};
+ const result=compileMasterDirectorStory(story,registry);
+ assert.equal(result.status,'READY_FOR_PLAN_REVIEW');
+ assert.deepEqual(result.plan.scenes.map(s=>s.direction),story.narrative.scenes.map(s=>s.direction));
+ assert.equal(reviewMasterDirectorPlan(result.plan,registry).status,'AWAITING_PLAN_APPROVAL');
+});
+test('enabled scene direction requires an explicit decision for every scene',()=>{
+ const story=directed();
+ delete story.narrative.scenes[0].direction;
+ assert.ok(inspectMasterDirectorStory(story,trusted()).issues.some(
+  i=>i.code==='SCENE_DIRECTION_INCOMPLETE'&&i.subject==='intro'));
+ assert.ok(inspectMasterDirectorStory(sample(),{...trusted(),requireSceneDirection:true}).issues.some(
+  i=>i.code==='SCENE_DIRECTION_INCOMPLETE'));
+});
+test('scene direction rejects accents during holds and cues that cannot align',()=>{
+ const story=directed();
+ story.narrative.scenes[0].direction.visualOperationId='cadena-entrada';
+ Object.assign(story.narrative.scenes[1].direction,{at:54,sfxOperationId:'cadena-salida'});
+ const codes=inspectMasterDirectorStory(story,trusted()).issues.map(i=>i.code);
+ for(const code of ['HOLD_HAS_ACCENT','WORD_CUE_UNVERIFIED','VISUAL_CUE_UNVERIFIED','SOUND_CUE_UNVERIFIED'])
+  assert.ok(codes.includes('SCENE_DIRECTION_'+code));
+});
 test('a long-distance story motif becomes a single auditable orchestration plan',()=>{
  const r=trusted(),s=sample(),out=compileMasterDirectorStory(s,r);
  assert.equal(out.status,'READY_FOR_PLAN_REVIEW');

@@ -15,6 +15,43 @@ const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const phrase=x=>typeof x==='string'&&x.trim().length>=5;
 const issue=(list,code,subject='story')=>list.push({code,subject});
 const unique=a=>Array.isArray(a)&&new Set(a).size===a.length;
+const DIRECTION_TRACKS=['camera','subject','broll','graphics','transition'];
+
+function reviewSceneDirection(scenes, operations, registry, fps, issues){
+ const enabled=registry.requireSceneDirection===true||
+  [...scenes.values()].some(scene=>Object.hasOwn(scene,'direction'));
+ if(!enabled)return;
+ for(const scene of scenes.values()){
+  const direction=scene.direction;
+  if(!obj(direction)||!phrase(direction.understand)||!phrase(direction.feel)||
+     !phrase(direction.why)||!['hold','accent'].includes(direction.treatment)||
+     !Number.isFinite(direction.at)||direction.at<scene.start||direction.at>=scene.end){
+   issue(issues,'SCENE_DIRECTION_INCOMPLETE',scene.id);
+   continue;
+  }
+  if(direction.wordId!==undefined){
+   const wordTime=registry.wordAnchors?.[direction.wordId]?.time;
+   if(!id(direction.wordId)||!Number.isFinite(wordTime)||
+      !Number.isFinite(fps)||fps<=0||Math.abs(wordTime-direction.at)>1/fps+1e-6)
+    issue(issues,'SCENE_DIRECTION_WORD_CUE_UNVERIFIED',scene.id);
+  }
+  if(direction.treatment==='hold'){
+   if(direction.visualOperationId!==undefined||direction.sfxOperationId!==undefined)
+    issue(issues,'SCENE_DIRECTION_HOLD_HAS_ACCENT',scene.id);
+   continue;
+  }
+  const visual=operations.get(direction.visualOperationId);
+  const activeAtCue=operation=>operation?.sceneId===scene.id&&
+   operation.start<=direction.at&&direction.at<operation.end;
+  if(!activeAtCue(visual)||!DIRECTION_TRACKS.includes(visual.track))
+   issue(issues,'SCENE_DIRECTION_VISUAL_CUE_UNVERIFIED',scene.id);
+  if(direction.sfxOperationId!==undefined){
+   const sound=operations.get(direction.sfxOperationId);
+   if(!activeAtCue(sound)||sound.track!=='sfx')
+    issue(issues,'SCENE_DIRECTION_SOUND_CUE_UNVERIFIED',scene.id);
+  }
+ }
+}
 export function inspectMasterDirectorStory(story,registry={}){
  const issues=[],assetRequests=[],resolved={};
  if(!obj(story)||story.schema!==STORY_SCHEMA){
@@ -124,6 +161,7 @@ export function inspectMasterDirectorStory(story,registry={}){
     issue(issues,'SPEECH_ANCHOR_UNVERIFIED',o.id);
   }
  }
+ reviewSceneDirection(byScene,byOp,registry,t.fps,issues);
  for(const m of byMotif.values()){
   const use=operations.filter(o=>o?.motifId===m.id);
   if(!use.some(o=>o.sceneId===m.setupSceneId)||!use.some(o=>o.sceneId===m.payoffSceneId))
@@ -156,7 +194,7 @@ export function compileMasterDirectorStory(story,registry={}){
    centralMessage:story.narrative.centralMessage,intendedExperience:story.narrative.intendedExperience,
    motifs:story.narrative.motifs??[],arc:story.narrative.arc??[],
    ...(registry.arcPolicy==='reel-observed-v2'?{phasesNotDocumented:auditMasterDirectorArc(story.narrative,registry,story.timeline).unobservedPhases}: {})},
-  scenes:story.narrative.scenes.map(s=>({...s})),
+  scenes:story.narrative.scenes.map(s=>({...s,...(s.direction?{direction:{...s.direction}}:{})})),
   operations:story.operations.map(o=>({
    id:o.id,sceneId:o.sceneId,start:o.start,end:o.end,renderer:o.renderer,effect:o.effect,
    reason:o.reason,dependsOn:[...o.dependsOn],requiredQA:[...o.requiredQA],track:o.track,
