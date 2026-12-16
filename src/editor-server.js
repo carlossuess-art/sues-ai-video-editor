@@ -120,6 +120,15 @@ export function createEditorServer({directory,profiles,port=0,token=randomBytes(
     if(!['GET','HEAD'].includes(req.method)&&req.headers['x-sues-request']!=='editor')return json(res,403,{error:'Request header required'});
     if(path==='/api/logout'&&req.method==='POST'){res.setHeader('Set-Cookie',`sues_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${publicOrigin?'; Secure':''}`);return json(res,200,{ok:true});}
     if(path==='/api/avatar/heygen/capabilities'&&req.method==='GET')return json(res,200,{configured:heygen.configured(),generationEnabled:heygen.canGenerate(),provider:'heygen',realVideoVerified:false});
+    if(path==='/api/avatar/heygen/audio'&&req.method==='POST'){
+     if(!heygen.configured())return json(res,503,{error:'HeyGen no configurado'});
+     if(req.headers['x-sues-audio-consent']!=='yes')return json(res,403,{error:'Confirma el envío del audio a HeyGen'});
+     const mime=req.headers['content-type'];
+     if(!['audio/mpeg','audio/wav'].includes(mime))return json(res,415,{error:'Solo MP3 o WAV'});
+     const chunks=[];let size=0;
+     for await(const chunk of req){size+=chunk.length;if(size>32000000)throw new Error('Audio too large');chunks.push(chunk);}
+     return json(res,201,await heygen.uploadAudio({bytes:Buffer.concat(chunks),mime,approved:true}));
+    }
     if(path==='/api/avatar/heygen/avatars'&&req.method==='GET')return json(res,200,await heygen.listAvatars());
     if(path==='/api/avatar/heygen/looks'&&req.method==='GET')return json(res,200,await heygen.listLooks());
     if(path==='/api/avatar/heygen/generate'&&req.method==='POST'){
