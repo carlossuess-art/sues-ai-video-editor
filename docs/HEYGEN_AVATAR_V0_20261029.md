@@ -35,3 +35,12 @@ Obtain a HeyGen API key through owner's authorized account (do not paste in chat
 - GET /v3/avatars/looks?avatar_type=digital_twin&ownership=private returns owned Digital Twin looks; use each look ID, not the avatar group ID, in /v3/videos.
 - UI filters supported_api_engines for avatar_iii; also allows manual look IDs.
 - Voice ID can be omitted to use the avatar's default voice as documented.
+
+## 2026-12-16 — V1.1 provider refresh (isolated branch, not deployed)
+- Avatar V selected by default in standalone UI; Avatar 6, 6 Turbo, IV and III selectable. New engines require matching completed Digital Twin look, confirmed by a provider GET before billable POST. III legacy behavior retained.
+- Read-only account preflight: node scripts/heygen-preflight.mjs. GET /v3/users/me and paginated private Digital Twin looks only; no key values or email printed. Missing key fails closed (exit 2). Key absent in shell and checked service/config paths.
+- Local MP3/WAV upload route (32 MB cap, authenticated session, same-origin request, explicit separate transfer consent) returns asset ID only. Provider may return a public asset URL; no audio sent in validation. Script/audio URL/audio asset mutually exclusive.
+- Existing environment and per-request payment gate preserved, no paid calls made. Cost cap/idempotency and full FableCut native handoff still pending, as is live browser acceptance. Do not enable billing until approved.
+- Official schemas checked: https://developers.heygen.com/avatar-v.md , https://developers.heygen.com/audio-to-video.md , https://developers.heygen.com/docs/upload-assets.md , https://developers.heygen.com/user-profile.md .
+- 10/10 focused Node tests passed on VPS with mocked provider; syntax and git diff --check pass. No full-suite or live-provider acceptance claimed.
+- Next: owner enters API key through a secure server secret channel (never chat, command arguments, or git); preflight actual balance and owned look engines; request specific cost authorization for short pilot; verify MP4 and native FableCut import in private QA before rollout.
