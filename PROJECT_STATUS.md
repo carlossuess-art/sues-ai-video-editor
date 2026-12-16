@@ -1072,3 +1072,7 @@ Ajuste incremental deinterfaz:estilo/estructura yguardar/deshacer siemprevisible
 recursos,cámara,imágenes,sonido ysubtítulos enseccionesplegables. Cada subtítulo se
 abre individualmente; trabajosguardados tambiénplegados. ELEMENTS con etiquetas
 enespañol manteniendo valorespersistidos; al elegirformato seabre susección.
+
+
+## 16/12/2026 · HeyGen V1.1 — desarrollo aislado
+Actualización de Avatar V y 6/6 Turbo, descubrimiento paginado y compatibilidad por look, audio MP3/WAV y comprobación gratuita de cuenta. 10/10 tests específicos con proveedor simulado en VPS. Siete archivos sincronizados con GitHub (commit de cierre 98ace5c43e8910f310eb042f0469de27f2908c72). No API key configurada; no render real, sin despliegue. Herramienta nativa fablecut_import_media localizada mediante tools/list, no ejecutada. Pendiente clave por canal secreto seguro, preflight real, presupuesto/idempotencia, autorización específica de pago, importación de MP4 y QA. Coste 0. Véase docs/HEYGEN_AVATAR_V0_20261029.md.
