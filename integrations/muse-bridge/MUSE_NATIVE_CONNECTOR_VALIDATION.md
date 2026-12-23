@@ -1,0 +1,3 @@
+# Native Muse MCP validation
+
+Actual Muse account was connected through the native secure credential card, using the temporary SHA-256 adapter. The agent subsequently created the native connector and listed the expected three tools (bridge_status, bridge_inbox, bridge_state). Independently, the VPS director readback confirmed a single fixture changed from queued revision 0 to claimed revision 1 with the agent's acknowledgement text; no media or credits consumed. This was an explicitly authorized test initiated by coordination in the agent chat. The earlier hook wake was separately verified. A new synthetic job must test both together without manually prompting the agent; the reverse automatic wake to the Dot remains unverified. No production changes.
