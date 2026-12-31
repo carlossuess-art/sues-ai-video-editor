@@ -28,6 +28,8 @@ if(!s.includes('fablecut_director_patch_project')){
  writeFileSync(join(dir,'.sues-isolated-qa'),'synthetic',{flag:'wx'});
  exec(process.execPath,['scripts/fablecut/prepare-studio-take.mjs',dir]);
 }
+if(!existsSync(join(dir,'.sues-isolated-qa'))||readFileSync(join(dir,'.sues-isolated-qa'),'utf8')!=='synthetic')throw Error('Not a synthetic test copy');
+copyFileSync('src/engine-next/studio/mobile.js',join(dir,'sues-take.js'));
 const root=mkdtempSync(join(tmpdir(),'take-qa-')),data=join(root,'data'),media=join(data,'media');
 mkdirSync(media,{recursive:true});
 const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex');

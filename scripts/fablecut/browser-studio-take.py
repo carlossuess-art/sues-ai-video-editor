@@ -27,7 +27,7 @@ try:
         def wait_done():
             D.locator('video, #error:not([hidden])').first.wait_for(timeout=150000)
             print(state()[:410],flush=True)
-            shot('result')
+            shot('result' if not (folder/'result.png').exists() else 'reloaded')
             assert not D.locator('#error').is_visible()
         D.locator('#upload').wait_for()
         for width in [360,393,430,820]:
@@ -40,25 +40,57 @@ try:
         tap('Crear reel')
         shot('loading')
         wait_done()
-        assert len(D.locator('nav button').all())==3
+        assert len(D.locator('nav option').all())==3
+        with page.expect_download() as dl:
+            tap('Descargar vista previa')
+        assert dl.value.path().stat().st_size>1024
+        D.locator('video').evaluate('n=>{n.muted=true;return n.play()}')
+        page.wait_for_function("document.querySelector('#suesTake').shadowRoot.querySelector('video').currentTime>0.15")
+        D.locator('video').evaluate('n=>n.pause()')
+        assert D.locator('video').evaluate('n=>[n.videoWidth,n.videoHeight]')==[540,960]
         assert (folder/'data/observed').read_text()=='ASR\n'
         page.reload()
         wait_done()
-        tap('Editorial')
+        D.locator('nav select').select_option('editorial')
         tap('Corregir un texto')
+        D.locator('details input').fill('Otra palabra diferente.')
+        tap('Aplicar corrección')
+        D.locator('#error').wait_for()
+        shot('error')
         D.locator('details input').fill('Otra pausa.')
         tap('Aplicar corrección')
-        D.get_by_text('Preparando',exact=True).first.wait_for(state='hidden',timeout=30000)
+        D.locator('#error').wait_for(state='hidden')
+        D.get_by_text('Tus versiones').wait_for(state='hidden')
         D.locator('video').first.wait_for(timeout=90000)
         assert not D.locator('#error').is_visible()
+        print(state()[:280],flush=True)
+        assert D.locator('details input').input_value()=='Otra pausa.'
         shot('corrected')
         for w in [360,430,820]:
             page.set_viewport_size({'width':w,'height':900})
             shot('preview-'+str(w))
+        page.set_viewport_size({'width':393,'height':852})
         tap('Editar capas')
         D.locator('dialog').wait_for(state='hidden')
         shot_url=folder/'native.png'
         page.screenshot(path=str(shot_url))
+        assert (folder/'data/observed').read_text()=='ASR\n'
+        runfile=next((folder/'data/.sues-runs').glob('*.json'))
+        run=json.loads(runfile.read_text())
+        assert len(run['receipts'])==5 and len(run['edits'])==1
+        assert [v['index']['projectRevision'] for v in run['versions']]==[1,4,3]
+        assert all(v['proof']['preview']['range206'] and not v.get('ready') for v in run['versions'])
+        assert len(list((folder/'data/exports').glob('QA*.mp4')))==4
+        D.locator('#return').tap()
+        D.locator('nav select').wait_for()
+        tap('Todos mis reels')
+        D.locator('#file').set_input_files(cfg['source'])
+        tap('Elegir estilo')
+        D.locator('select').select_option('explanatory')
+        shot('choose-style')
+        tap('Crear reel')
+        wait_done()
+        assert len(D.locator('nav option').all())==1
         assert (folder/'data/observed').read_text()=='ASR\n'
         print('PASS',flush=True)
         browser.close()

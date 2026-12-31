@@ -91,7 +91,7 @@ export function direct({a,media,style,assets,sequence,corrections={}}) {
   };
   const eye=obs.eyeAnchor, zoom=recipe.push;
   requireThat(obs.kind==='broll'||(obs.kind==='presenter'&&eye?.evidenceRef),'VISUAL_EVIDENCE_REQUIRED');
-  const keys=eye?{scale:ramp(1,1+zoom,sec(a.n)),x:ramp(0,(540-eye.x)*zoom,sec(a.n)),y:ramp(0,(960-eye.y)*zoom,sec(a.n))}:{};
+  const keys=eye?{scale:ramp(1,1+zoom,sec(a.n)),x:ramp(0,(540-eye.x)*zoom,sec(a.n)),y:ramp(0,(960-eye.y)*zoom,sec(a.n))}:{scale:ramp(1,1+zoom,sec(a.n))};
   add('video','V1',0,a.n,{fit:'cover'},eye?'presenter':'broll',
     {name:'Original',mediaId:media.id,keyframes:keys,linkGroup:sequence},{eyeAnchor:eye});
   add('audio','A1',0,a.n,{volume:1},null,{name:'Voz',mediaId:media.id,linkGroup:sequence});
@@ -106,19 +106,19 @@ export function direct({a,media,style,assets,sequence,corrections={}}) {
   const base={font:'Montserrat',bold:true,align:'center',color:'#FFFFFF',bgOpacity:0,
     textShadow:40,glow:22,glowColor:'#000000',boxFit:true,boxW:860,boxH:240};
   const index=new Map(a.words.map(w=>[w.id,w]));
-  const cover=textOf(a.words.slice(0,3));
+  const cover=textOf(a.words.slice(0,Math.min(3,a.phrases[0].wordIds.length)));
   add('text','V3',0,1,{...base,text:cover,y:-476,fontSize:100,color:'#FFF9B0'},'cover',{name:'Portada'});
   const hookSfx=sound(assets.sfx,1,Math.min(a.n,1+frame(assets.sfx.duration)),'A3',.18);
   operations.push({id:hookSfx.id,track:'sfx',start:hookSfx.start,end:hookSfx.start+hookSfx.duration,resourceRef:assets.sfx.id,sceneId:a.phrases[0].id});
   for(const [i,p] of a.phrases.entries()){
     const start=i?p.start:0,end=a.phrases[i+1]?.start??a.n;
     const hero=['moral','quote'].includes(p.role);
-    const zone=obs.zones?.[p.id]??(eye?'below-chin':'full-broll-lower');
-    const y={'above-head':-475,'below-chin':265,side:100,'full-broll-lower':335}[zone];
+    const zone=obs.zones?.[p.id]??obs.zone??(eye?'below-chin':'full-broll-lower');
+    const y={'above-head':-475,'below-chin':386,side:100,'full-broll-lower':335}[zone];
     requireThat(Number.isFinite(y),'ZONE_INVALID');
     scenes.push({id:p.id,start:sec(start),end:sec(end),role:p.role});
     const words=p.wordIds.map(id=>index.get(id)),lines=groups(words,hero?2:recipe.words);
-    const mg=assets.motion?.[p.id];
+    const mg=assets.motion?.[style+'_'+p.id]??assets.motion?.[p.id];
     const pivot=lines[1]?.[0].a;
     const timing=hero&&pivot&&pivot-start>=12&&end-pivot>=12?tapestryTiming(start,pivot,end):null;
     // Only reuse an exact, prevalidated speech-bound render. Never stretch a fixed 50:50 card.

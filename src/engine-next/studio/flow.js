@@ -43,7 +43,7 @@ export function studio(host){
   async function upload(req,r){
     const size=Number(req.headers['content-length']);
     check(Number.isSafeInteger(size)&&size>0&&size<=host.maxBytes,'SIZE');
-    const tmp=join(root,r.id+'.part'),h=createHash('sha256');
+    const tmp=join(root,r.id+'-'+randomUUID()+'.part'),h=createHash('sha256');
     let bytes=0;
     try{
       await pipeline(req,new Transform({transform(chunk,_,cb){
@@ -151,6 +151,10 @@ export function studio(host){
       progress(r,'assets');
       const assets=await host.resolveAssets(r.analysis,r.styles);
       check(assets?.sfx&&assets?.music,'ASSETS_REQUIRED');
+      r.assets=assets;
+    }
+    {
+      const assets=r.assets;
       for(const m of [assets.sfx,assets.music,...Object.values(assets.motion??{})]){
         check(m.rightsRef&&m.id&&m.sha256&&m.src&&await host.verifyAsset(m),'ASSET_UNVERIFIED');
         const path=host.resolveSrc(m.src);
@@ -158,7 +162,7 @@ export function studio(host){
         Object.assign(m,await host.probe(path));
         check(m.size>0&&m.duration>0,'ASSET_METADATA');
       }
-      r.assets=assets;saveRun();
+      saveRun();
     }
     for(const style of r.styles){
       const seq='seq_'+r.id.slice(0,12)+'_'+style;
@@ -219,15 +223,22 @@ export function studio(host){
       const existing=fs.existsSync(file(id));
       let r=existing?read(file(id)):null;
       check(!r||r.projectId===projectId,'PROJECT_CHANGED');
-      if(req.method==='GET')return answer(r?200:404,r?response(r):{error:'NOT_FOUND'});
+      check(!r||r.policyVersion===host.policyVersion,'POLICY_CHANGED');
+      if(req.method==='GET'){
+        if(r?.media)await host.authorize('source',{run:r,sha256:r.media.sha256});
+        if(r&&busy!==r.id&&!r.intent&&hash(host.read())!==r.expected)
+          return answer(409,{error:'REVISION_CONFLICT'});
+        return answer(r?200:404,r?response(r):{error:'NOT_FOUND'});
+      }
       check(req.method==='POST'&&!busy,'BUSY');
       busy=id;owns=true;
       const action=url.searchParams.get('action');
+      if(r?.media)await host.authorize('source',{run:r,sha256:r.media.sha256});
       if(action==='upload'){
         if(!r?.media){
           const mode=url.searchParams.get('mode'),style=url.searchParams.get('style');
           check(['auto','three','style'].includes(mode)&&Object.hasOwn(recipes,style),'MODE_INVALID');
-          r={id,mode,style,projectId,expected:hash(host.read()),receipts:[],edits:[],versions:[],stage:'upload'};
+          r={id,mode,style,projectId,policyVersion:host.policyVersion,expected:hash(host.read()),receipts:[],edits:[],versions:[],stage:'upload'};
           save(r);
           await upload(req,r);
         }else{req.resume();busy=null;return answer(200,response(r));}

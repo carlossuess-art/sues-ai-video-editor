@@ -2,18 +2,34 @@
 (()=>{
  if(new URLSearchParams(location.search).has('exportJob')||document.getElementById('suesTake'))return;
  const box=document.createElement('div');
- box.id='suesTake';document.body.append(box);
+ box.id='suesTake';
+ const toolbar=document.querySelector('.topbar');
+ (toolbar||document.body).prepend(box);
+ const touch=document.createElement('style');
+ touch.textContent=`
+ #suesTake{flex:none}
+ @media(max-width:760px){
+ .app .topbar{min-height:60px;flex-basis:60px}
+ .topbar #btnProjectsDash,.topbar #btnExport{min-height:48px;padding-inline:7px;font-size:16px}
+ .app #suesMobileDock{overflow-x:auto;scroll-snap-type:x proximity;min-height:60px;flex-basis:60px}
+ .app #suesMobileDock button,.app #suesToolRail button{flex:none;min-height:50px;font-size:18px;padding-inline:12px;scroll-snap-align:start}
+ .app #suesToolRail{flex-basis:60px}
+ .app .timeline-toolbar{flex-basis:54px;min-height:54px}
+ .app .timeline-toolbar button{min-height:44px;font-size:16px}
+ #vuMeter{max-height:100px;transform:scale(.68);transform-origin:bottom right}
+ }`;
+ document.head.append(touch);
  const root=box.attachShadow({mode:'open'});
  root.innerHTML=`<style>
  :host{--ink:#201d26;--paper:#fbf8f2;--accent:#ff783d;color:var(--ink);font:500 20px/1.36 system-ui,sans-serif;letter-spacing:-.024em;color-scheme:light}
  *{box-sizing:border-box;min-width:0} [hidden]{display:none!important}
- dialog{width:100%;height:100dvh;max-width:none;max-height:none;position:fixed;inset:0;margin:0;border:0;color:inherit;background:var(--paper);overflow:auto;padding:max(18px,env(safe-area-inset-top)) clamp(16px,5vw,50px) max(36px,env(safe-area-inset-bottom))}
+ dialog{width:100%;height:100dvh;max-width:none;max-height:none;position:fixed;inset:0;margin:0;border:0;white-space:normal;text-align:left;color:inherit;background:var(--paper);overflow:auto;padding:max(18px,env(safe-area-inset-top)) clamp(16px,5vw,50px) max(36px,env(safe-area-inset-bottom))}
  main{max-width:810px;margin:auto}header,nav,.line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
  header{border-bottom:1px solid #d6cfca;padding-bottom:14px}
  strong{display:flex;gap:10px;align-items:center;font-size:22px}
  i{display:inline-block;width:29px;height:29px;background:repeating-linear-gradient(110deg,var(--accent) 0 6px,transparent 6px 10px);border-radius:50%}
  h1,h2,p{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(37px,7vw,57px);line-height:1.03;letter-spacing:-.054em;margin:32px 0 14px;font-weight:790}
- h2{font-size:27px;letter-spacing:-.045em;margin:26px 0 12px}
+ nav{justify-content:flex-start;margin:16px 0}nav select{width:100%} .cols .stack{margin-top:0}.links{gap:8px;display:flex;flex-wrap:wrap;justify-content:space-between;margin-top:18px} h2{font-size:27px;letter-spacing:-.045em;margin:26px 0 12px}
  p{color:#544d55;margin-bottom:18px}
  button,a,select,input{font:inherit;letter-spacing:inherit;color:inherit;min-height:56px;max-width:100%;border:1px solid #b6ada7;border-radius:17px;padding:12px 16px;background:white;overflow-wrap:anywhere;touch-action:manipulation}
  button,a{cursor:pointer;font-weight:690;text-align:center;text-decoration:none;display:inline-flex;justify-content:center;gap:12px;align-items:center}
@@ -34,10 +50,10 @@
  .tag{color:#743213;font-weight:750}
  .error{padding:16px;background:#ffe1d3;border-left:5px solid #ac3704;border-radius:10px;color:#712300;margin:16px 0}
  progress{width:100%;height:18px;accent-color:#a53a12}
- video{display:block;background:#16141b;aspect-ratio:9/16;max-height:55dvh;max-width:100%;margin:auto;border-radius:18px}
+ video{display:block;background:#16141b;aspect-ratio:9/16;max-height:40dvh;max-width:100%;margin:auto;border-radius:18px}
  summary{cursor:pointer;padding:16px 0;font-weight:740;min-height:56px}
- #return{position:fixed;right:10px;bottom:calc(62px + env(safe-area-inset-bottom));z-index:52;box-shadow:0 2px 12px #0004;border:1px solid white}
- @media(min-width:680px){.cols{display:grid;gap:28px;grid-template-columns:1fr 1fr;align-items:start}.hero{padding:30px}.hero .line{margin-bottom:35px}video{max-height:69dvh}h1{margin-top:52px}}
+ #return{border:0;background:var(--accent);color:#201710;font-size:18px;min-height:50px;padding:10px 12px;white-space:nowrap}
+ @media(min-width:680px){.cols{display:grid;gap:28px;grid-template-columns:1fr 1fr;align-items:start}.hero{padding:30px}.hero .line{margin-bottom:35px}video{max-height:65dvh}h1{margin-top:52px}}
  </style>
  <button id="return" class="action">Mis reels</button>
  <dialog aria-label="SUES Studio"><main>
@@ -118,8 +134,10 @@
    const v=valid.find(v=>v.style===selected)||valid[0];
    reset(v?'Tus versiones':'Montaje en pausa');
    if(v){
-     const nav=el('nav');
-     for(const opt of valid)nav.append(btn(opt.label,()=>{selected=opt.style;paint(r);},opt===v?'action':''));
+     const nav=el('nav'),switcher=el('select');
+     switcher.setAttribute('aria-label','Versión');
+     for(const [i,opt] of valid.entries())switcher.add(new Option((i+1)+' de '+valid.length+' · '+opt.label,opt.style));
+     switcher.value=v.style;switcher.onchange=()=>{selected=switcher.value;paint(r);};nav.append(switcher);
      const cols=el('div','','cols'),video=el('video'),side=el('div','','stack');
      video.src=v.preview;video.controls=true;video.playsInline=true;video.preload='metadata';
      const link=el('a',v.ready?'Descargar HD':'Descargar vista previa','main');
@@ -138,8 +156,9 @@
      cols.append(video,side);main.append(nav,cols);
    }
    if(r.error)showError(problems[r.error]||'No se ha completado el montaje. Código '+r.error);
-   if(!v||!v.ready||r.error)main.append(btn(v&&!r.error?'Comprobar revisión':'Reanudar',()=>query('resume'),'flat'));
-   main.append(btn('Todos mis reels',home,'flat'),btn('Subir otro bruto',pick,'flat'));
+   const links=el('div','','links');main.append(links);
+   if(!v||!v.ready||r.error)links.append(btn(v&&!r.error?'Comprobar revisión':'Reanudar',()=>query('resume'),'flat'));
+   links.append(btn('Todos mis reels',home,'flat'),btn('Subir otro bruto',pick,'flat'));
  }
  async function query(action,params={},body){
    if(pending)return;
@@ -154,15 +173,15 @@
      paint(r);
    }catch(e){
      const why=problems[e.message]||'No se pudo completar la operación. Comprueba la conexión y vuelve a intentarlo.';
-     if(!shown||action==='upload'){
+     if(!shown||action==='upload'||!action){
        reset('Montaje en pausa');main.append(btn('Comprobar progreso',()=>query(),'main'),btn('Mis reels',home,'flat'));
      }
-     showError(why);
+     showError(why);$('error').scrollIntoView({block:'nearest'});
    }finally{pending=false;$('status').textContent='';}
  }
  $('advanced').onclick=()=>panel.close();
  $('return').onclick=()=>{panel.showModal();if(id)query();else home();};
  panel.onclose=()=>{clearTimeout(timer);root.querySelector('video')?.pause();};
  panel.addEventListener('keydown',e=>e.stopPropagation());
- panel.showModal();home();if(id)query();
+ panel.showModal();panel.focus();home();if(id)query();
 })();
