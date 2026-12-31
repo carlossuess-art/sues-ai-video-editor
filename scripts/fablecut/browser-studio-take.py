@@ -78,7 +78,7 @@ try:
         runfile=next((folder/'data/.sues-runs').glob('*.json'))
         run=json.loads(runfile.read_text())
         assert len(run['receipts'])==5 and len(run['edits'])==1
-        assert [v['index']['projectRevision'] for v in run['versions']]==[1,4,3]
+        assert {v['plan']['style']:v['index']['projectRevision'] for v in run['versions']}=={'editorial':4,'intimate':2,'explanatory':3}
         assert all(v['proof']['preview']['range206'] and not v.get('ready') for v in run['versions'])
         assert len(list((folder/'data/exports').glob('QA*.mp4')))==4
         D.locator('#return').tap()

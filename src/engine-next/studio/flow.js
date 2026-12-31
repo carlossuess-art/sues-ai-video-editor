@@ -6,7 +6,7 @@ import {pipeline} from 'node:stream/promises';
 import {Transform} from 'node:stream';
 import {Worker} from 'node:worker_threads';
 import {setTimeout as delay} from 'node:timers/promises';
-import {analyse,choose,direct,recipes,hash,requireThat as check} from './director.js';
+import {analyse,choose,direct,parseReference,recipes,hash,requireThat as check} from './director.js';
 import {applyNative,preflight} from './native.js';
 import {review} from './qa.js';
 
@@ -63,7 +63,18 @@ export function studio(host){
   }
   async function job(r,kind,options){
     current(r);
-    const j=r.jobId?host.jobs.get(r.jobId):host.jobs.request({kind,where:'tab',...options});
+    if(r.jobId&&!host.jobs.get(r.jobId)){
+      // The native queue lives in memory. A server restart alone never
+      // authorizes replay: require a private operator's negative receipt.
+      const receipt=await host.reconcile?.({kind,id:r.jobId,run:r,options});
+      check(kind==='export'&&receipt?.noOutput===true&&receipt.jobId===r.jobId&&
+        receipt.revision===options.revision&&receipt.projectHash===r.expected&&
+        receipt.sourceSha256===r.media.sha256&&receipt.evidenceRef?.length>=12,'RECONCILE_JOB');
+      current(r);
+      (r.interruptions??=[]).push(receipt);
+      delete r.jobId;save(r);
+    }
+    const j=r.jobId?host.jobs.get(r.jobId):host.jobs.request({kind,where:host.exportWhere??'auto',...options});
     check(j&&j.kind===kind,'RECONCILE_JOB');
     r.jobId=j.id;save(r);
     for(;;){
@@ -71,6 +82,7 @@ export function studio(host){
       check(status,'RECONCILE_JOB');
       if(status.status==='done'){current(r);return status;}
       if(['cancelled','failed'].includes(status.status)){
+        host.log?.('NATIVE_JOB',Error(status.error||status.status));
         delete r.jobId;
         throw Error(kind==='export'?'EXPORT_FAILED':'ASR_FAILED');
       }
@@ -144,7 +156,7 @@ export function studio(host){
     check(await digest(join(host.media,basename(r.media.src)))===r.media.sha256,'SOURCE_CHANGED');
     if(!r.analysis){
       r.analysis=await analyseOnce(r);
-      r.styles=choose(r.mode,r.style,r.analysis);
+      r.styles=choose(r.mode,r.style,r.analysis,r.reference);
       saveRun();
     }
     if(!r.assets){
@@ -165,11 +177,11 @@ export function studio(host){
       saveRun();
     }
     for(const style of r.styles){
-      const seq='seq_'+r.id.slice(0,12)+'_'+style;
+      const seq='seq_'+r.id.slice(0,12)+'_'+style+(r.pass?'_'+r.pass:'');
       let v=r.versions.find(v=>v.plan.style===style);
       if(!v){
         progress(r,'direct');
-        const plan=direct({a:r.analysis,media:r.media,style,assets:r.assets,sequence:seq});
+        const plan=direct({a:r.analysis,media:r.media,style,assets:r.assets,sequence:seq,reference:r.reference});
         const media=[r.media,r.assets.music,r.assets.sfx,...Object.values(r.assets.motion??{})];
         const project=host.read();
         const additions=[];
@@ -181,7 +193,7 @@ export function studio(host){
             additions.push({op:'addMedia',media:native});
           }
         }
-        const ops=[...additions,{op:'addSequence',open:true,id:seq,name:recipes[style].label,width:1080,height:1920,fps:30},
+        const ops=[...additions,{op:'addSequence',open:true,id:seq,name:recipes[style].label+(r.pass?' · '+(r.pass+1):''),width:1080,height:1920,fps:30},
           ...plan.clips.map(clip=>({op:'addClip',clip}))];
         v={plan,ops};r.versions.push(v);saveRun();
       }
@@ -206,7 +218,10 @@ export function studio(host){
     progress(r,r.versions.every(v=>v.ready)?'ready':'review');
   }
   const response=r=>({
-    id:r.id,stage:r.stage,error:r.error,active:busy===r.id,corrections:r.edits.length,
+    id:r.id,stage:r.stage,background:host.exportWhere==='headless',error:r.error,active:busy===r.id,corrections:r.edits.length,
+    canReselect:!!host.reselect&&!!r.analysis&&!r.intent&&!r.jobId&&r.edits.length===0&&
+      ['review','blocked'].includes(r.stage),
+    count:r.styles?.length??(r.mode==='three'?3:1),
     progress:r.jobId?host.jobs.get(r.jobId)?.progress:undefined,
     versions:r.versions.map(v=>({label:recipes[v.plan.style].label,style:v.plan.style,
       preview:v.preview,download:v.ready?v.hd:null,ready:!!v.ready,
@@ -238,7 +253,7 @@ export function studio(host){
         if(!r?.media){
           const mode=url.searchParams.get('mode'),style=url.searchParams.get('style');
           check(['auto','three','style'].includes(mode)&&Object.hasOwn(recipes,style),'MODE_INVALID');
-          r={id,mode,style,projectId,policyVersion:host.policyVersion,expected:hash(host.read()),receipts:[],edits:[],versions:[],stage:'upload'};
+          r={id,mode,style,reference:parseReference(url.searchParams.get('reference')),projectId,policyVersion:host.policyVersion,expected:hash(host.read()),receipts:[],edits:[],versions:[],stage:'upload'};
           save(r);
           await upload(req,r);
         }else{req.resume();busy=null;return answer(200,response(r));}
@@ -264,6 +279,21 @@ export function studio(host){
           v.plan.corrections=r.edits.filter(e=>e.style===v.plan.style);
           v.ops=[...ops,{op:'updateClip',id:clip.id,set:{props:{text}}}];
           for(const key of ['hd','preview','proof','index','ready'])delete v[key];
+        }else if(action==='reselect'){
+          // A new, trusted cut sheet supersedes all variants together. Never overwrite
+          // the original sequence, accept client timestamps or replay a pending write.
+          current(r);
+          check(response(r).canReselect,'NOT_EDITABLE');
+          const transcript=host.transcripts.get(r.media.src);
+          check(transcript?.words?.length,'WORDS_REQUIRED');
+          const obs=await host.reselect(r.media,transcript,r.analysis.observation);
+          const next=analyse(r.media,transcript,obs);
+          check(next.fingerprint!==r.analysis.fingerprint,'SELECTION_UNCHANGED');
+          current(r);
+          r.pass=(r.pass||0)+1;
+          atomic(join(root,r.id+'-pass-'+r.pass+'.archive'),{analysis:r.analysis,versions:r.versions,assets:r.assets});
+          r.analysis=next;r.versions=[];delete r.assets;
+          r.styles=choose(r.mode,r.style,next,r.reference);
         }else check(action==='resume','REQUEST');
       }
       delete r.error;progress(r,'queued');

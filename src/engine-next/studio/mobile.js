@@ -31,7 +31,8 @@
  h1,h2,p{margin:0;overflow-wrap:anywhere}h1{font-size:clamp(37px,7vw,57px);line-height:1.03;letter-spacing:-.054em;margin:32px 0 14px;font-weight:790}
  nav{justify-content:flex-start;margin:16px 0}nav select{width:100%} .cols .stack{margin-top:0}.links{gap:8px;display:flex;flex-wrap:wrap;justify-content:space-between;margin-top:18px} h2{font-size:27px;letter-spacing:-.045em;margin:26px 0 12px}
  p{color:#544d55;margin-bottom:18px}
- button,a,select,input{font:inherit;letter-spacing:inherit;color:inherit;min-height:56px;max-width:100%;border:1px solid #b6ada7;border-radius:17px;padding:12px 16px;background:white;overflow-wrap:anywhere;touch-action:manipulation}
+ textarea{resize:vertical}input[type=checkbox]{width:30px;min-height:30px;height:30px;vertical-align:middle}input[type=file]{font-size:18px}label{min-height:56px}details p{margin-bottom:0}
+ button,a,select,input,textarea{font:inherit;letter-spacing:inherit;color:inherit;min-height:56px;max-width:100%;border:1px solid #b6ada7;border-radius:17px;padding:12px 16px;background:white;overflow-wrap:anywhere;touch-action:manipulation}
  button,a{cursor:pointer;font-weight:690;text-align:center;text-decoration:none;display:inline-flex;justify-content:center;gap:12px;align-items:center}
  :focus-visible{outline:4px solid #1862c9;outline-offset:3px}
  .main{width:100%;background:var(--accent);color:#201710;border:0;font-size:23px;min-height:68px}
@@ -68,7 +69,7 @@
  const btn=(label,fn,cls='')=>{const el=document.createElement('button');el.textContent=label;el.className=cls;el.onclick=fn;return el;};
  const el=(tag,text='',cls='')=>{const node=document.createElement(tag);node.className=cls;node.textContent=text;return node;};
  const showError=msg=>{$('error').hidden=!msg;$('error').textContent=msg||'';};
- const problems={REVISION_CONFLICT:'El montaje cambió en el editor. He conservado tus cambios. Abre el editor para revisarlos.',
+ const problems={SELECTION_UNCHANGED:'El director aún no ha cambiado los cortes. Se conservan tus versiones.',REVISION_CONFLICT:'El montaje cambió en el editor. He conservado tus cambios. Abre el editor para revisarlos.',
    ASSETS_REQUIRED:'Faltan recursos con derechos verificados.',OFFLINE_ASR_REQUIRED:'La transcripción local no está disponible.',
    KEEP_WORD_COUNT:'Conserva el número de palabras para mantener los tiempos. Para cambiar la frase completa, abre el editor.',
    SOURCE_PROFILE:'Usa un vídeo de hasta dos minutos con sonido.',UNCONFIGURED:'Falta conectar el entorno privado de edición.',
@@ -79,6 +80,112 @@
    main.replaceChildren(el('h1',title));panel.scrollTop=0;
  }
  function pick(){ $('file').value='';$('file').click(); }
+ // Only a coarse profile leaves this device. No reference audio, frames, URL,
+ // free text or supplied names are sent to the project server.
+ let reference=localStorage.getItem(storage+'.reference')||'';
+ function brief(text){
+   const t=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+   const pace=/rapid|agil|energ|dinamic/.test(t)?'fast':/lent|calm|pausa|seren/.test(t)?'slow':'normal';
+   const frame=/primer plano|cerca|cerrado|detalle/.test(t)?'close':/abierto|general|amplio/.test(t)?'wide':'normal';
+   const transition=/suave|fundid|gradual/.test(t)?'soft':/seco|directo|brusco/.test(t)?'cut':'normal';
+   if([pace,frame,transition].every(v=>v==='normal'))throw Error('Escribe cómo quieres el ritmo, el plano o las transiciones.');
+   return [pace,frame,transition].join('.');
+ }
+ async function observeReference(blob){
+   if(!blob||blob.size>256*1024*1024)throw Error('Elige un vídeo propio de hasta 256 MB.');
+   const v=el('video'),canvas=el('canvas'),src=URL.createObjectURL(blob);
+   const next=name=>new Promise((resolve,reject)=>{
+     const done=ok=>{clearTimeout(timer);v['on'+name]=v.onerror=null;ok?resolve():reject(Error('No pude leer el vídeo. Prueba con un MP4 local.'));};
+     const timer=setTimeout(()=>done(false),10000);
+     v['on'+name]=()=>done(true);v.onerror=()=>done(false);
+   });
+   try{
+     v.muted=true;v.playsInline=true;v.preload='auto';
+     const loaded=next('loadeddata');v.src=src;await loaded;
+     if(!Number.isFinite(v.duration)||v.duration<1)throw Error('Necesito al menos un segundo de vídeo.');
+     canvas.width=40;canvas.height=40;
+     const ctx=canvas.getContext('2d',{willReadFrequently:true});
+     let last,edges=0,centre=0,cuts=0,soft=0;
+     const span=Math.min(36,v.duration),count=Math.min(48,Math.ceil(span*3));
+     for(let i=0;i<count;i++){
+       if(i){const done=next('seeked');v.currentTime=i*span/count;await done;}
+       ctx.drawImage(v,0,0,40,40);
+       const rgba=ctx.getImageData(0,0,40,40).data;
+       let diff=0;
+       for(let j=1;j<1600;j++){
+         const k=j*4+1,x=j%40;
+         if(last)diff+=Math.abs(rgba[k]-last[k]);
+         const contrast=x?Math.abs(rgba[k]-rgba[k-4]):0;
+         edges+=contrast;if(x>=10&&x<30&&Math.floor(j/40)>=8&&Math.floor(j/40)<32)centre+=contrast;
+       }
+       if(diff/1600>36)cuts++;else if(diff/1600>14)soft++;
+       last=rgba;
+     }
+     return [cuts/span>.42?'fast':(cuts+soft)/span<.24?'slow':'normal',
+       centre/edges>.43?'close':centre/edges<.22?'wide':'normal',
+       cuts>soft?'cut':soft>cuts?'soft':'normal'].join('.');
+   }finally{v.removeAttribute('src');v.load();URL.revokeObjectURL(src);}
+ }
+ async function remoteReference(value){
+   let url;
+   try{url=new URL(value);}catch{throw Error('Usa un enlace HTTPS directo al vídeo autorizado.');}
+   const h=url.hostname.toLowerCase();
+   if(url.protocol!=='https:'||url.username||url.password||url.port||!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(h)||/\.(local|internal|home|test|invalid|localhost)$/.test(h))
+     throw Error('Usa un vídeo propio o una URL pública HTTPS directa.');
+   const response=await fetch(url,{credentials:'omit',redirect:'error',mode:'cors',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(25000)});
+   const size=Number(response.headers.get('Content-Length'));
+   if(!response.ok||!response.headers.get('Content-Type')?.startsWith('video/')||!size||size>256*1024*1024){
+     await response.body?.cancel();
+     throw Error('Necesito un enlace directo a vídeo con tamaño conocido y acceso público. También puedes usar un archivo.');
+   }
+   const stream=response.body.getReader(),chunks=[];
+   let bytes=0;
+   try{
+     for(;;){
+       const {done,value}=await stream.read();if(done)break;
+       bytes+=value.byteLength;
+       if(bytes>256*1024*1024)throw Error('La referencia supera 256 MB.');
+       chunks.push(value);
+     }
+   }finally{await stream.cancel();}
+   return observeReference(new Blob(chunks,{type:response.headers.get('Content-Type')}));
+ }
+ function referencePanel(){
+   const details=el('details'),body=el('div','','stack'),state=el('p','','tag');
+   const label={normal:'natural',fast:'ágil',slow:'pausado',close:'cercano',wide:'abierto',soft:'suave',cut:'directa'};
+   const describe=()=>{
+     const [pace,frame,entry]=reference.split('.');
+     state.textContent=reference?'Ritmo '+label[pace]+' · plano '+label[frame]+' · entrada '+label[entry]:'Se usará el ritmo de la voz.';
+   };
+   describe();state.setAttribute('role','status');
+   details.append(el('summary','Estilos y referencias'),body);
+   const text=el('textarea'),url=el('input'),video=el('input'),consent=el('input'),labelOk=el('label');
+   text.maxLength=400;text.rows=3;text.placeholder='Pausado, primer plano y entradas suaves';text.setAttribute('aria-label','Instrucciones de estilo');
+   url.type='url';url.placeholder='https://…';url.setAttribute('aria-label','Enlace directo autorizado');
+   video.type='file';video.accept='video/*';video.setAttribute('aria-label','Vídeo propio');
+   consent.type='checkbox';labelOk.append(consent,' Tengo permiso para analizar esta referencia.');
+   const apply=btn('Aplicar estilo',async()=>{
+     const start=main.querySelector('#createReel');
+     apply.disabled=true;
+     if(start)start.disabled=true;
+     try{
+       const selected=video.files[0],link=url.value.trim(),note=text.value.trim();
+       if([!!selected,!!link,!!note].filter(Boolean).length!==1)throw Error('Elige una sola fuente de estilo.');
+       if(!note&&!consent.checked)throw Error('Confirma el permiso de uso primero.');
+       state.textContent='Leyendo el ritmo…';
+       const profile=note?brief(note):selected?await observeReference(selected):await remoteReference(link);
+       if(!details.isConnected)return;
+       localStorage.setItem(storage+'.reference',profile);reference=profile;describe();
+       text.value=url.value=video.value='';consent.checked=false;
+     }catch(e){state.textContent=(e instanceof TypeError?'No se pudo abrir el enlace. Usa un MP4 propio.':e.message)+' El estilo anterior se mantiene.';}
+     finally{apply.disabled=false;if(start)start.disabled=false;}
+   },'action');
+   body.append(el('p','Elige una opción. Solo se guarda una estimación de ritmo, encuadre y entrada. No se copian imágenes, texto ni sonido.'),
+     el('b','Instrucciones'),text,el('b','Vídeo propio'),video,el('b','URL pública de vídeo'),url,
+     el('p','El navegador contacta con el origen al aplicar el enlace. Requiere acceso directo y permiso de lectura.'),labelOk,
+     apply,state,btn('Quitar estilo',()=>{reference='';localStorage.removeItem(storage+'.reference');describe();},'flat'));
+   return details;
+ }
  function home(){
    reset('Crea tu reel');
    main.insertAdjacentHTML('beforeend',`<p>Empieza con una sola grabación.</p>
@@ -87,7 +194,7 @@
     <svg class="stamp" viewBox="0 0 110 82" aria-hidden="true"><rect x="30" y="9" width="72" height="67" rx="13" fill="#f3976c" transform="rotate(14 64 42)"/><rect x="6" y="9" width="78" height="65" rx="14" fill="#fff2df"/><path fill="#2a222a" d="M36 23L62 41 36 58Z"/><path stroke="#bf4c1f" stroke-width="4" stroke-dasharray="6 5" d="M16 15H73M16 68H73"/></svg></div>
     <button class="main" id="upload">↑ &nbsp; Subir bruto</button></div>
     <section><h2>Versiones y descarga</h2><div id="history" class="empty"></div></section></div>`);
-   $('upload').onclick=pick;
+   $('upload').onclick=pick;main.append(referencePanel());
    const list=JSON.parse(localStorage.getItem(storage+'.list')||'[]');
    if(!list.length)$('history').append(el('p','Aquí podrás ver, ajustar y descargar tus montajes.'));
    for(const item of list)$('history').append(btn(item.label,()=>{id=item.id;localStorage.setItem(storage,id);query();},'flat'));
@@ -109,14 +216,15 @@
      for(const [k,v] of Object.entries({intimate:'Íntimo',editorial:'Editorial',explanatory:'Explicativo'}))s.add(new Option(v,k));
      s.value=style;s.onchange=()=>{style=s.value;};stack.append(s);
    }
-   stack.append(el('p',mode==='three'?'Compara tres ritmos y encuadres con el mismo audio.':'La voz marca el ritmo. Podrás ajustar el resultado.'),
+   stack.append(referencePanel(),el('p',mode==='three'?'Compara tres ritmos y encuadres con el mismo audio.':'La voz marca el ritmo. Podrás ajustar el resultado.'),
     btn('Crear reel',()=>{
       if(pending)return;
       id=crypto.randomUUID();selected=null;localStorage.setItem(storage,id);
       const list=JSON.parse(localStorage.getItem(storage+'.list')||'[]');
       localStorage.setItem(storage+'.list',JSON.stringify([{id,label:new Date().toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})},...list].slice(0,20)));
-      reset('Subiendo vídeo');main.append(el('progress'));query('upload',{mode,style},file);
+      reset('Subiendo vídeo');main.append(el('progress'));query('upload',{mode,style,reference},file);
     },'main'),btn('Cambiar vídeo',pick,'flat'));
+   stack.querySelector('.main').id='createReel';
    main.append(stack);
  }
  function paint(r){
@@ -125,7 +233,12 @@
      reset(labels[r.stage]||'Preparando');
      const bar=el('progress');bar.setAttribute('aria-label','Progreso');
      if(r.progress>0)bar.value=r.progress;
-     main.append(bar,el('p','Mantén esta pestaña abierta durante el montaje.'));
+     if(r.count>1&&r.versions.length){
+       const active=r.versions.find(v=>!v.preview)||r.versions.at(-1);
+       main.append(el('p',(r.versions.indexOf(active)+1)+' de '+r.count+' · '+active.label+
+        (Number.isFinite(r.progress)?' · '+Math.floor(r.progress*100)+' %':''),'tag'));
+     }
+     main.append(bar,el('p',r.background&&r.stage!=='upload'?'Puedes cerrar esta pantalla. Vuelve a Mis reels para seguir el montaje.':'Mantén esta pestaña abierta durante el montaje.'));
      if(!r.active)main.append(btn('Reanudar',()=>query('resume'),'main'));
      else timer=setTimeout(()=>query(),900);
      return;
@@ -158,6 +271,7 @@
    if(r.error)showError(problems[r.error]||'No se ha completado el montaje. Código '+r.error);
    const links=el('div','','links');main.append(links);
    if(!v||!v.ready||r.error)links.append(btn(v&&!r.error?'Comprobar revisión':'Reanudar',()=>query('resume'),'flat'));
+   if(r.canReselect)links.append(btn('Aplicar cortes revisados',()=>query('reselect'),'flat'));
    links.append(btn('Todos mis reels',home,'flat'),btn('Subir otro bruto',pick,'flat'));
  }
  async function query(action,params={},body){
